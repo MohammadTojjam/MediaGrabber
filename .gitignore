@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+
+node_modules/
+__pycache__/
+*.pyc
+
+www.youtube.com_cookies.txt
+cookies.txt
+*.log
+
+data/
