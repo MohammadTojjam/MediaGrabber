@@ -1,4 +1,4 @@
-# MediaGrabber | Tojjam
+# MediaGrabber 
 
 ربات تلگرامی دانلود رسانه از یوتیوب، ساخته‌شده با پایتون.
 
