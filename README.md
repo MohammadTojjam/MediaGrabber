@@ -1,65 +1,70 @@
-# YT Downloader | Tojjam — @MediaGrabberXBot
+# MediaGrabber | Tojjam
 
-ربات تلگرام دانلود از یوتیوب (MP3 و ویدیو) با جستجوی لحظه‌ای اینلاین.
+ربات تلگرامی دانلود رسانه از یوتیوب، ساخته‌شده با پایتون.
 
-## امکانات
-- 🔎 **جستجوی اینلاین**: تو هر چتی `@MediaGrabberXBot عبارت` → نتایج با کاور، کانال، مدت و بازدید
-- 🔗 ارسال لینک (watch / shorts / youtu.be / music) یا نوشتن اسم → لیست نتایج
-- 🎵 MP3 (بیت‌ریت خودکار متناسب با طول) و 🎬 ویدیو 240p تا 1080p با نمایش حجم تخمینی
-- 📊 نوار پیشرفت زنده (دانلود ← پردازش ← ارسال)
-- ⚡️ کش `file_id`: ویدیوی تکراری فوری ارسال می‌شه (بدون دانلود مجدد)
-- 🖼 دریافت کاور با کیفیت بالا
-- 🧠 دیبانس جستجوی اینلاین (به ازای هر کاراکتر درخواست الکی نمی‌زنه) + کش نتایج
-- 🚦 محدودیت دانلود همزمان + یک دانلود فعال برای هر کاربر
-- 📈 `/stats` برای ادمین
+**ربات تلگرام:** [@MediaGrabberXBot](https://t.me/MediaGrabberXBot)
 
-## راه‌اندازی
+## قابلیت‌ها
 
-### ۱) تنظیمات BotFather (مهم برای اینلاین)
-```
-/setinline  ← @MediaGrabberXBot ← متن placeholder مثلا: اسم آهنگ یا ویدیو…
-```
+- دانلود رسانه از یوتیوب
+- رابط کاربری تعاملی در تلگرام
+- دکمه‌های تعاملی
+- ذخیره اطلاعات با پایگاه داده SQLite
+- پشتیبانی از Docker
+- مدیریت تنظیمات با فایل محیطی
 
-### ۲) نصب
-نیازمندی‌ها: Python 3.10+ و **ffmpeg** (برای MP3 و ادغام ویدیو/صدا)
+## فناوری‌های استفاده‌شده
+
+- Python
+- Telegram Bot API
+- SQLite
+- Docker
+
+## نصب و راه‌اندازی
+
+۱. دریافت پروژه:
 
 ```bash
-cd tojjam-bot
-python -m venv .venv
-source .venv/bin/activate        # ویندوز: .venv\Scripts\activate
+git clone https://github.com/MohammadTojjam/MediaGrabber.git
+cd MediaGrabber
+```
+
+۲. نصب وابستگی‌ها:
+
+```bash
 pip install -r requirements.txt
-cp .env.example .env             # و BOT_TOKEN رو داخلش بذار
+```
+
+۳. ساخت فایل `.env` با استفاده از `.env.example`.
+
+۴. قرار دادن توکن ربات تلگرام در فایل `.env`.
+
+۵. اجرای ربات:
+
+```bash
 python -m bot.main
 ```
 
-### ۳) یا با Docker (ffmpeg و Deno داخلش هست)
+## اجرای پروژه با Docker
+
 ```bash
-cp .env.example .env   # BOT_TOKEN رو بذار
 docker compose up -d --build
-docker compose logs -f
 ```
 
+## نکات امنیتی
 
-## نکات
-- **حد ۵۰ مگابایت**: ربات‌های تلگرام فقط تا 50MB آپلود می‌کنن. برای 2GB باید Local Bot API Server بالا بیاری و `TELEGRAM_API_SERVER` و `MAX_FILE_MB` رو تنظیم کنی.
-- **آپدیت yt-dlp**: یوتیوب مدام عوض می‌شه. اگه دانلود خراب شد اول این رو بزن:
-  `pip install -U "yt-dlp[default]"`
-- نسخه‌های جدید yt-dlp برای بعضی ویدیوها به یک JS runtime مثل **Deno** نیاز دارن (تو Dockerfile نصب شده).
-- خطای «not a bot» یا ویدیوی محدود سنی → فایل کوکی یوتیوب (`COOKIES_FILE`) بده.
-- اگه تلگرام یا یوتیوب از سرورت بسته‌ست از `TELEGRAM_PROXY` / `YT_PROXY` استفاده کن.
-- فقط محتوایی رو دانلود کن که حق‌ش رو داری (قوانین کپی‌رایت و شرایط استفاده یوتیوب).
+- فایل `.env` را منتشر نکنید.
+- توکن ربات را در اختیار دیگران قرار ندهید.
+- فایل کوکی و اطلاعات خصوصی کاربران را در گیت‌هاب قرار ندهید.
 
-## ساختار
-```
-tojjam-bot/
-├── bot/
-│   ├── main.py       # نقطه شروع
-│   ├── handlers.py   # دستورات، جستجو، اینلاین، دانلود
-│   ├── youtube.py    # جستجو/اطلاعات/دانلود با yt-dlp
-│   ├── db.py         # SQLite: کاربران و کش file_id
-│   ├── config.py     # خواندن .env
-│   └── utils.py
-├── requirements.txt
-├── Dockerfile / docker-compose.yml
-└── .env.example
-```
+## توسعه‌دهنده
+
+**محمد توجم**
+
+گیت‌هاب: [MohammadTojjam](https://github.com/MohammadTojjam)
+
+تلگرام: [MediaGrabberXBot](https://t.me/MediaGrabberXBot)
+
+---
+
+ساخته‌شده با Python | پروژه MediaGrabber
