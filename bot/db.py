@@ -32,6 +32,18 @@ def init() -> None:
             created INTEGER,
             PRIMARY KEY (video_id, kind, quality)
         );
+        CREATE TABLE IF NOT EXISTS history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            video_id TEXT NOT NULL,
+            title TEXT,
+            kind TEXT NOT NULL,
+            quality INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_history_user_created_at
+            ON history(user_id, created_at DESC, id DESC);
         """
     )
     _conn.commit()
@@ -81,3 +93,27 @@ def stats() -> dict:
     day_ago = int(time.time()) - 86400
     active = _run("SELECT COUNT(*) FROM users WHERE last_seen > ?", (day_ago,))[0][0]
     return {"users": users, "downloads": downloads, "cached": cached, "active_24h": active}
+
+
+def add_history(user_id: int, video_id: str, title: str | None, kind: str, quality: int, source: str) -> None:
+    _run(
+        """INSERT INTO history (user_id, video_id, title, kind, quality, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (user_id, video_id, title, kind, quality, source, int(time.time())),
+    )
+
+
+def count_history(user_id: int) -> int:
+    rows = _run("SELECT COUNT(*) FROM history WHERE user_id = ?", (user_id,))
+    return int(rows[0][0]) if rows else 0
+
+
+def get_history_page(user_id: int, limit: int, offset: int) -> list[tuple]:
+    return _run(
+        """SELECT id, video_id, title, kind, quality, source, created_at
+           FROM history
+           WHERE user_id = ?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ? OFFSET ?""",
+        (user_id, limit, offset),
+    )

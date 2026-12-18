@@ -9,7 +9,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonCommands
 
 from . import config, db, handlers
 
@@ -48,10 +48,14 @@ async def main() -> None:
 
     await bot.set_my_commands(
         [
-            BotCommand(command="start", description="شروع"),
-            BotCommand(command="help", description="راهنما"),
+            BotCommand(command="start", description="🏠 شروع"),
+            BotCommand(command="menu", description="📋 منوی اصلی"),
+            BotCommand(command="search", description="⚡️ شروع جستجوی لحظه‌ای"),
+            BotCommand(command="history", description="📥 تاریخچه دانلودها"),
+            BotCommand(command="help", description="📖 راهنما"),
         ]
     )
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
     dp = Dispatcher()
     dp.include_router(handlers.router)

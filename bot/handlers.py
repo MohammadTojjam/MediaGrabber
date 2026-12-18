@@ -22,6 +22,7 @@ from aiogram.types import (
     InlineQueryResultsButton,
     InputTextMessageContent,
     Message,
+    ReplyKeyboardRemove,
 )
 
 from . import config, db
@@ -34,6 +35,7 @@ esc = html.escape
 
 BOT_USERNAME = "MediaGrabberXBot"  # overwritten at startup from get_me()
 LIMIT = config.MAX_FILE_MB * 1024 * 1024
+HISTORY_PAGE_SIZE = 5
 
 _sem = asyncio.Semaphore(config.MAX_PARALLEL)
 _active: set[int] = set()
@@ -41,30 +43,59 @@ _inline_token: dict[int, int] = {}
 
 
 # ───────────────────────── helpers ─────────────────────────
+SEP = "━━━━━━━━━━━━━━"
+NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+
+# legacy reply-keyboard labels (old users may still have the old keyboard)
+BTN_HISTORY = "📥 تاریخچه"
+BTN_HELP = "📖 راهنما"
+BTN_SHARE = "📤 معرفی به دوستان"
+
+
+def instant_search_kb(extra_home: bool = False) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text="⚡️ شروع جستجوی لحظه‌ای", switch_inline_query_current_chat="")]]
+    if extra_home:
+        rows.append([InlineKeyboardButton(text="🏠 منوی اصلی", callback_data="home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def welcome_text(name: str) -> str:
     return (
         f"سلام {esc(name)} 👋\n"
-        "به <b>YT Downloader | Tojjam</b> خوش اومدی!\n\n"
+        "به <b>MediaGrabber</b> خوش اومدی!\n\n"
+        f"{SEP}\n"
         "🔗 لینک یوتیوب بفرست\n"
-        "🔎 یا اسم ویدیو/آهنگ رو بنویس تا جستجو کنم\n"
-        f"⚡️ یا تو هر چتی بنویس <code>@{BOT_USERNAME} عبارت</code> تا لحظه‌ای جستجو کنی\n\n"
-        "خروجی: MP3 یا ویدیو با کیفیت دلخواه 🎵🎬"
+        "🔎 اسم ویدیو یا آهنگ رو بنویس\n"
+        "⚡️ یا جستجوی لحظه‌ای رو بزن\n"
+        f"{SEP}\n"
+        "🎵 خروجی MP3  •  🎬 ویدیو تا 1080p\n"
+        "⚡️ ویدیوهای قبلاً دانلودشده فوری ارسال می‌شن"
     )
 
 
 def start_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🔎 جستجوی سریع", switch_inline_query_current_chat="")],
-            [InlineKeyboardButton(text="📤 معرفی ربات به دوستان", switch_inline_query="")],
+            [InlineKeyboardButton(text="⚡️ شروع جستجوی لحظه‌ای", switch_inline_query_current_chat="")],
+            [
+                InlineKeyboardButton(text="📥 تاریخچه", callback_data="hist:p:0"),
+                InlineKeyboardButton(text="📖 راهنما", callback_data="help"),
+            ],
+            [InlineKeyboardButton(text="📤 معرفی به دوستان", switch_inline_query="")],
         ]
     )
 
 
 def card_text(v: yt.Video) -> str:
     views = fmt_views(v.views)
-    meta = " • ".join(x for x in (v.channel, fmt_duration(v.duration), f"👁 {views}" if views else "") if x)
-    return f"🎬 <b>{esc(v.title)}</b>\n{esc(meta)}\n\nیکی از گزینه‌ها رو انتخاب کن 👇"
+    info = []
+    if v.channel:
+        info.append(f"📺 {esc(v.channel)}")
+    line2 = "  •  ".join(x for x in (f"⏱ {fmt_duration(v.duration)}" if v.duration else "", f"👁 {views}" if views else "") if x)
+    if line2:
+        info.append(line2)
+    body = "\n".join(info)
+    return f"🎬 <b>{esc(v.title)}</b>\n{SEP}\n{body}\n{SEP}\n👇 فرمت و کیفیت رو انتخاب کن"
 
 
 def quality_kb(v: yt.Video) -> InlineKeyboardMarkup:
@@ -75,8 +106,10 @@ def quality_kb(v: yt.Video) -> InlineKeyboardMarkup:
         label = f"🎵 MP3 • {abr}kbps" + (f" • ~{est}" if est else "")
     else:
         label = "🎵 MP3 ⚠️ (خیلی طولانی)"
+    rows.append([InlineKeyboardButton(text="── 🎧 صدا ──", callback_data="noop")])
     rows.append([InlineKeyboardButton(text=label, callback_data=f"dl:a:{v.id}:0")])
 
+    rows.append([InlineKeyboardButton(text="── 🎬 ویدیو ──", callback_data="noop")])
     row: list[InlineKeyboardButton] = []
     for h, size in v.heights:
         big = size is not None and size > LIMIT
@@ -92,7 +125,12 @@ def quality_kb(v: yt.Video) -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(text="🖼 کاور", callback_data=f"th:{v.id}"),
             InlineKeyboardButton(text="🔗 یوتیوب", url=f"https://youtu.be/{v.id}"),
-            InlineKeyboardButton(text="🔎 جستجو", switch_inline_query_current_chat=""),
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(text="⚡️ جستجوی لحظه‌ای", switch_inline_query_current_chat=""),
+            InlineKeyboardButton(text="🏠 منو", callback_data="home"),
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -115,6 +153,59 @@ def error_text(e: Exception) -> str:
     return "❌ دانلود ناموفق بود. چند دقیقه بعد دوباره امتحان کن."
 
 
+def _history_label(kind: str, quality: int) -> str:
+    if kind == "a":
+        return "MP3"
+    return f"MP4 {quality}p"
+
+
+def _format_ts(ts: int) -> str:
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+    except Exception:
+        return str(ts)
+
+
+def _history_text_and_kb(user_id: int, page: int) -> tuple[str, InlineKeyboardMarkup]:
+    total = db.count_history(user_id)
+    total_pages = max(1, (total + HISTORY_PAGE_SIZE - 1) // HISTORY_PAGE_SIZE)
+    page = max(0, min(page, total_pages - 1))
+    offset = page * HISTORY_PAGE_SIZE
+    rows = db.get_history_page(user_id, HISTORY_PAGE_SIZE, offset)
+
+    if not rows:
+        text = "📥 <b>تاریخچه دانلودها</b>\n\nهنوز دانلود موفقی ثبت نشده."
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="⚡️ جستجوی لحظه‌ای", switch_inline_query_current_chat="")],
+                [InlineKeyboardButton(text="🏠 منوی اصلی", callback_data="home")],
+            ]
+        )
+        return text, kb
+
+    lines = [f"📥 <b>تاریخچه دانلودها</b> (صفحه {page + 1}/{total_pages})", ""]
+    item_buttons: list[list[InlineKeyboardButton]] = []
+    for i, (_hid, video_id, title, kind, quality, source, created_at) in enumerate(rows, start=offset + 1):
+        safe_title = esc((title or "بدون عنوان")[:60])
+        label = _history_label(kind, int(quality))
+        when = _format_ts(int(created_at))
+        src = "کش" if source == "cache" else "دانلود"
+        lines.append(f"{i}. <b>{safe_title}</b>\n   {label} • {src} • {when}")
+        item_buttons.append(
+            [InlineKeyboardButton(text=f"⬇️ دانلود مجدد ({label})", callback_data=f"dl:{kind}:{video_id}:{int(quality)}")]
+        )
+
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"hist:p:{page - 1}"))
+    nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+    if page < total_pages - 1:
+        nav.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"hist:p:{page + 1}"))
+
+    kb_rows = item_buttons + [nav, [InlineKeyboardButton(text="⚡️ جستجوی لحظه‌ای", switch_inline_query_current_chat=""), InlineKeyboardButton(text="🏠 منو", callback_data="home")]]
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=kb_rows)
+
+
 # ───────────────────────── commands ─────────────────────────
 @router.message(CommandStart())
 async def cmd_start(msg: Message, command: CommandObject) -> None:
@@ -124,19 +215,64 @@ async def cmd_start(msg: Message, command: CommandObject) -> None:
         await show_video(msg, arg[2:])
         return
     await msg.answer(welcome_text(msg.from_user.first_name), reply_markup=start_kb())
+    # clear the old persistent keyboard (if the user still has it)
+    try:
+        tmp = await msg.answer("⏳", reply_markup=ReplyKeyboardRemove())
+        await tmp.delete()
+    except TelegramAPIError:
+        pass
+
+
+HELP_TEXT = (
+    "📖 <b>راهنما</b>\n"
+    f"{SEP}\n"
+    "🔗 لینک ویدیوی یوتیوب (watch / shorts / youtu.be) بفرست\n"
+    "🔎 یا اسم ویدیو/آهنگ رو بنویس تا نتایج رو ببینی\n"
+    "⚡️ دکمه «جستجوی لحظه‌ای» رو بزن؛ هر چی تایپ کنی همون لحظه نتیجه میاد\n"
+    f"🌐 تو هر چتی هم می‌تونی بنویسی <code>@{{bot}} عبارت</code>\n"
+    f"{SEP}\n"
+    f"📦 حداکثر حجم فایل: {config.MAX_FILE_MB}MB (کیفیت‌های بزرگ‌تر علامت 🗜 دارن و فشرده می‌شن)\n"
+    "⚡️ ویدیوهایی که قبلاً دانلود شدن، فوری ارسال می‌شن"
+)
 
 
 @router.message(Command("help"))
+@router.message(F.chat.type == "private", F.text == BTN_HELP)
 async def cmd_help(msg: Message) -> None:
+    await msg.answer(HELP_TEXT.replace("{bot}", BOT_USERNAME), reply_markup=start_kb())
+
+
+@router.message(Command("menu"))
+async def cmd_menu(msg: Message) -> None:
+    await msg.answer(welcome_text(msg.from_user.first_name), reply_markup=start_kb())
+
+
+@router.message(Command("search"))
+async def cmd_search(msg: Message) -> None:
     await msg.answer(
-        "📖 <b>راهنما</b>\n\n"
-        "• لینک ویدیوی یوتیوب (watch / shorts / youtu.be) بفرست\n"
-        "• یا اسم ویدیو/آهنگ رو بنویس تا نتایج رو ببینی\n"
-        f"• تو هر چتی بنویس <code>@{BOT_USERNAME} عبارت</code> و نتیجه رو بفرست؛ "
-        "دکمه «دانلود» زیرش تو ربات باز می‌شه\n\n"
-        f"حداکثر حجم فایل: {config.MAX_FILE_MB}MB (کیفیت‌های بزرگ‌تر علامت ⚠️ دارن)\n"
-        "ویدیوهایی که قبلاً دانلود شدن، فوری ارسال می‌شن ⚡️",
-        reply_markup=start_kb(),
+        "🔎 <b>جستجو</b>\n"
+        f"{SEP}\n"
+        "اسم ویدیو یا آهنگ رو همین‌جا بنویس،\n"
+        "یا با دکمه زیر جستجوی لحظه‌ای رو باز کن تا نتایج همزمان با تایپ نشون داده بشن ⚡️",
+        reply_markup=instant_search_kb(),
+    )
+
+
+@router.message(Command("history"))
+@router.message(F.chat.type == "private", F.text == BTN_HISTORY)
+async def cmd_history(msg: Message) -> None:
+    db.touch_user(msg.from_user.id, msg.from_user.username)
+    text, kb = _history_text_and_kb(msg.from_user.id, 0)
+    await msg.answer(text, reply_markup=kb)
+
+
+@router.message(F.chat.type == "private", F.text == BTN_SHARE)
+async def cmd_share(msg: Message) -> None:
+    await msg.answer(
+        "📤 <b>معرفی به دوستان</b>\n\nروی دکمه بزن و یه چت انتخاب کن 👇",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="📤 انتخاب چت", switch_inline_query="")]]
+        ),
     )
 
 
@@ -179,19 +315,30 @@ async def on_text(msg: Message) -> None:
         await wait.edit_text("چیزی پیدا نشد 😕 عبارت دیگه‌ای امتحان کن.")
         return
 
-    rows = [
-        [
-            InlineKeyboardButton(
-                text=f"🎬 {r.title[:42]}" + (f" • {fmt_duration(r.duration)}" if r.duration else ""),
-                callback_data=f"v:{r.id}",
-            )
-        ]
-        for r in results
+    results = results[: len(NUMS)]
+    lines = [f"🔎 نتایج «{esc(text[:60])}»", SEP]
+    for n, r in zip(NUMS, results):
+        meta = "  •  ".join(
+            x for x in (
+                f"📺 {esc(r.channel[:30])}" if r.channel else "",
+                f"⏱ {fmt_duration(r.duration)}" if r.duration else "",
+                f"👁 {fmt_views(r.views)}" if r.views else "",
+            ) if x
+        )
+        lines.append(f"{n} <b>{esc(r.title[:70])}</b>" + (f"\n      {meta}" if meta else ""))
+    lines += [SEP, "👇 شماره ویدیو رو انتخاب کن"]
+
+    num_buttons = [
+        InlineKeyboardButton(text=n, callback_data=f"v:{r.id}") for n, r in zip(NUMS, results)
     ]
-    await wait.edit_text(
-        f"🔎 نتایج «{esc(text[:60])}»:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    rows = [num_buttons[i : i + 4] for i in range(0, len(num_buttons), 4)]
+    rows.append(
+        [
+            InlineKeyboardButton(text="⚡️ جستجوی لحظه‌ای", switch_inline_query_current_chat=text[:60]),
+            InlineKeyboardButton(text="🏠 منو", callback_data="home"),
+        ]
     )
+    await wait.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 async def show_video(msg: Message, vid: str) -> None:
@@ -229,6 +376,51 @@ async def cb_thumb(cb: CallbackQuery, bot: Bot) -> None:
             await bot.send_photo(cb.message.chat.id, BufferedInputFile(data, f"{vid}.jpg"), caption="🖼 کاور")
             return
     await cb.message.answer("کاور پیدا نشد 😕")
+
+
+@router.callback_query(F.data == "noop")
+async def cb_noop(cb: CallbackQuery) -> None:
+    await cb.answer()
+
+
+@router.callback_query(F.data == "home")
+async def cb_home(cb: CallbackQuery) -> None:
+    await cb.answer()
+    if not cb.message:
+        return
+    text = welcome_text(cb.from_user.first_name)
+    try:
+        await cb.message.edit_text(text, reply_markup=start_kb())
+    except TelegramAPIError:
+        await cb.message.answer(text, reply_markup=start_kb())
+
+
+@router.callback_query(F.data == "help")
+async def cb_help(cb: CallbackQuery) -> None:
+    await cb.answer()
+    if not cb.message:
+        return
+    text = HELP_TEXT.replace("{bot}", BOT_USERNAME)
+    try:
+        await cb.message.edit_text(text, reply_markup=instant_search_kb(extra_home=True))
+    except TelegramAPIError:
+        await cb.message.answer(text, reply_markup=instant_search_kb(extra_home=True))
+
+
+@router.callback_query(F.data.startswith("hist:p:"))
+async def cb_history(cb: CallbackQuery) -> None:
+    await cb.answer()
+    if not cb.message:
+        return
+    try:
+        page = int(cb.data.rsplit(":", 1)[-1])
+    except ValueError:
+        page = 0
+    text, kb = _history_text_and_kb(cb.from_user.id, page)
+    try:
+        await cb.message.edit_text(text, reply_markup=kb)
+    except TelegramAPIError:
+        await cb.message.answer(text, reply_markup=kb)
 
 
 # ───────────────────────── download flow ─────────────────────────
@@ -328,6 +520,7 @@ async def _do_download(bot: Bot, chat_id: int, user_id: int, v: yt.Video, kind: 
 
             state["stage"] = "upload"
             file_id, ftype = await _send_file(bot, chat_id, v, kind, quality, res)
+            db.add_history(user_id, v.id, v.title, kind, quality, "fresh")
             db.set_cached(v.id, kind, quality, file_id, ftype, v.title)
             db.add_download(user_id)
     except Exception as e:  # noqa: BLE001
@@ -367,6 +560,7 @@ async def cb_download(cb: CallbackQuery, bot: Bot) -> None:
         await cb.answer("⚡️ ارسال فوری")
         answered = True
         if await _send_cached(bot, chat_id, hit, kind, quality):
+            db.add_history(uid, vid, hit[2], kind, quality, "cache")
             db.add_download(uid)
             return
 
